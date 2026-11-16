@@ -27,10 +27,14 @@ terms of use before deploying publicly.
 |---|---|---|
 | `DATA_MODE` | `live` | `live` · `fixture` · `record` |
 | `DATABASE_URL` | SQLite | PostgreSQL in Docker |
-| `CORS_ORIGINS` | `localhost:3000` | allowed origins |
+| `CORS_ORIGINS` | `http://localhost:3000` | allowed origins |
 | `RATE_LIMIT_PER_MINUTE` | 60 | per-client POST limit |
 | `TRUSTED_PROXIES` | `127.0.0.1,::1` | peers allowed to set `X-Forwarded-For` |
-| `API_ORIGIN` | `127.0.0.1:8000` | web → API proxy target |
+| `HTTP_TIMEOUT_S` | 6 | per-upstream-request timeout |
+| `WISE_API_TOKEN` | — | Wise partner token (enables the live Wise quote) |
+| `WISE_API_BASE` | `https://api.wise.com` | override Wise API base (e.g. sandbox) |
+| `RPC_*` | public RPCs | per-chain RPC overrides (see above) |
+| `API_ORIGIN` | `http://127.0.0.1:8000` | web → API proxy target |
 
 ## Fixtures
 

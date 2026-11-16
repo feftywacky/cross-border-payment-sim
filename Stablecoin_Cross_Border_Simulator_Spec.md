@@ -1,6 +1,6 @@
 # Stablecoin Cross-Border Payment Simulator — Engineering Specification
 
-**Version:** 1.0 · **Date:** 2026-09-26 · **Status:** Original brief — implemented (see README status); networks since expanded beyond Base/Ethereum
+**Version:** 1.0 · **Date:** 2026-09-26 · **Status:** Original brief — implemented (see README status). Since this brief: networks expanded from Base/Ethereum to 13, six exchanges instead of Kraken only, and the request gained a `time_basis` option (`END_TO_END` | `CONVERSION`) plus `timing_split` on routes, which this document does not describe. `GET /comparisons/{id}`, `GET /ready` and `GET /scenarios/{id}/replay` also exist. For current behaviour see the README and docs/architecture.md.
 
 ## 1. Purpose and scope
 

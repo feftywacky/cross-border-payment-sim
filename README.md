@@ -9,14 +9,14 @@ or creates accounts. Every result is a **simulation / estimate, not a payment qu
 
 Spec: [Stablecoin_Cross_Border_Simulator_Spec.md](Stablecoin_Cross_Border_Simulator_Spec.md).
 
-## Status (2026-11-10)
+## Status (2026-11-15)
 
 ```mermaid
 flowchart LR
   A["Slice A<br/>engine + data ✅"] --> B["Slice B<br/>comparison UI ✅"] --> C["Slice C<br/>sweeps, share, export ✅"] --> D["Remaining<br/>tariff review ⏳ · Wise creds ⏳ · holidays ⏳"]
 ```
 
-63 API tests pass offline; Playwright happy-path on fixtures. Spec §9 slices are implemented; the spec's
+65 API tests pass offline; Playwright happy-path on fixtures. Spec §9 slices are implemented; the spec's
 "Base and Ethereum" initial networks have since grown to 13.
 
 ## What's covered
@@ -33,7 +33,9 @@ flowchart LR
 
 The router searches every **sender venue × recipient venue × shared native network × funding/payout rail**
 (e.g. *Kraken (Interac) → USDC on Solana → Bybit EU (SEPA)*), about 140 priced routes for CAD→EUR. Each route has
-machine-readable exclusion reasons when it doesn't apply. No USDC/JPY book exists at any catalogued venue, so JPY
+machine-readable exclusion reasons when it doesn't apply. Routes report end-to-end time split into bank rails
+(pay-in, holds, payout) and conversion (trade, withdrawal, on-chain, exchange credit); *Fastest* and *Within deadline*
+can rank on either basis (`time_basis`: `END_TO_END` or `CONVERSION`). No USDC/JPY book exists at any catalogued venue, so JPY
 corridors show conventional routes and explain why the USDC legs are missing.
 
 ## Run locally
@@ -68,13 +70,15 @@ cd apps/web && npx playwright test                   # end-to-end happy path on 
 ## Repository
 
 ```
-apps/web            Next.js (App Router) + Tailwind; hand-built SVG charts (route map, frontier, sweep, heatmap)
+apps/web            Next.js (App Router) + Tailwind; hand-built SVG charts (route map, frontier, ladder, sweep, stress heatmap); pages: Simulate, Sources, Methodology, shared scenario `/s/[id]`
 services/api        FastAPI, Pydantic, httpx, SQLAlchemy; Decimal pricing engine
   app/adapters      ecb/boc (fx.py), exchanges.py, network.py, wise.py, http.py (cache, breaker, record/replay)
   app/catalog       versioned tariffs, rails, venues, networks, capabilities (seed.py)
   app/pricing       order-book traversal, calendar-aware timing
   app/routing       route graph + leg pricing (engine.py), objectives/Pareto (rank.py)
   app/sensitivity   amount sweeps, crossovers, stress heatmap
+  app/provenance    snapshot builder (parallel fetch, content-addressed IDs)
+  app/service.py    comparison orchestration; app/export.py CSV/JSON export
   fixtures/http     recorded real upstream payloads (python -m scripts.record_fixtures)
 packages/contracts  TypeScript types generated from OpenAPI (npm run contracts)
 infra               Docker Compose
@@ -95,5 +99,6 @@ docs                architecture, sources & credentials, tariff review
   (see the tariff review procedure), every recommendation is labelled a **research scenario**, not a current real-world route.
 - Wise is an assumed tariff unless `WISE_API_TOKEN` (partner credentials) is configured. Bank-wire FX margin and fees
   are explicit assumptions.
-- Public holidays, per-user tiers/limits and first-transfer verification holds are not modelled.
+- Public holidays (weekends and bank business hours are modelled), per-user tiers/limits and first-transfer
+  verification holds are not modelled.
 - Not financial advice.

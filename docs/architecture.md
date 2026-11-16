@@ -43,7 +43,9 @@ honoured only from `TRUSTED_PROXIES`. Market-assumption overrides and sweep grid
    `venue₁ × funding rail × native network × venue₂ × payout rail` USDC path. Each leg transforms a Decimal
    amount in the unit actually charged and records duration, schedule, source IDs, status and assumptions.
 5. The ranker picks the objective winner (`MOST_RECEIVED`, `FASTEST`, `WITHIN_DEADLINE`), the most-received and
-   fastest-known routes, and the Pareto frontier over (recipient amount, typical time).
+   fastest-known routes, and the Pareto frontier over (recipient amount, typical time). `time_basis` selects which
+   time `FASTEST`, `WITHIN_DEADLINE` and the frontier use: `END_TO_END` (default) or `CONVERSION` (excludes fiat
+   pay-in, holds and payout). Every route carries a `timing_split` of `rails` vs `conversion` durations.
 6. The response and request (with the start time pinned) are stored as a `QuoteRun`, so
    `GET /scenarios/{id}/replay` recomputes identical results from the retained snapshot.
 
@@ -56,7 +58,7 @@ honoured only from `TRUSTED_PROXIES`. Market-assumption overrides and sweep grid
 | Chain conditions | 30 s | 60 s |
 | ECB / BoC | 1 h | observation date + 4 days (weekends) |
 
-Every adapter shares `HttpSource`: per-request timeout, one retry, a circuit breaker (3 failures → 30 s open),
+Every adapter shares `HttpSource`: per-request timeout (`HTTP_TIMEOUT_S`, default 6 s), one retry, a circuit breaker (3 failures → 30 s open),
 no secrets in error messages, and record/replay (`DATA_MODE=record|fixture`).
 
 ## Key invariants
@@ -68,6 +70,7 @@ no secrets in error messages, and record/replay (`DATA_MODE=record|fixture`).
 - `all_in_cost = A − recipient / R`. The fee breakdown's implied line is the residual after explicit fees, so the
   spread and trading fee are never double counted.
 - A route with any unknown material leg duration has `duration.known = false` and is never ranked "fastest".
+- Timing follows calendars: bank rails wait for business hours and weekends; public holidays are not modelled.
 - Grade `current` requires live prices, documented capabilities, reviewed tariffs and no overrides. Anything else
   is `research`.
 
