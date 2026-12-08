@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from datetime import UTC, datetime
 
-from app.adapters.fx import boc_cross_check, reference_rate
+from app.adapters.fx import boc_cross_check, live_reference, reference_rate
 from app.catalog.seed import CATALOG
 from app.config import MODEL_VERSION, settings
 from app.money import D, s
@@ -74,13 +74,16 @@ def compare(req: ComparisonRequest, snap: Snapshot, *, replay: bool = False,
         warnings.append("No catalogued venue offers a USDC/JPY book; JPY USDC legs are unavailable.")
 
     ref = None
-    rate, ids, how = reference_rate(snap.observations, req.source_currency, req.destination_currency)
+    rate, ids, how = live_reference(snap.observations, req.source_currency, req.destination_currency)
     if rate is not None:
         obs = [snap.observations[i] for i in ids]
         observed = min((o.observed_at for o in obs if o.observed_at), default=None)
+        ecb, _, _ = reference_rate(snap.observations, req.source_currency, req.destination_currency)
         boc = boc_cross_check(snap.observations, req.source_currency, req.destination_currency)
         cross = None
-        if boc is not None:
+        if ids and ids[0].startswith("mid:") and ecb is not None:
+            cross = {"source": "ECB daily reference", "rate": s(ecb, 8), "diff_bps": s((ecb / rate - 1) * 10000, 2)}
+        elif boc is not None:
             cross = {"source": "Bank of Canada Valet", "rate": s(boc, 8),
                      "diff_bps": s((boc / rate - 1) * 10000, 2)}
         ref = ReferenceFx(rate=s(rate, 10), unit=f"{req.destination_currency} per {req.source_currency}",

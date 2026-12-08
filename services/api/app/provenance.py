@@ -96,8 +96,10 @@ async def build_snapshot(currencies: set[str], *, wise_quote: tuple[str, str, st
     venue_tasks = [_venue(a, currencies, errors) for v, a in ADAPTERS.items() if v in CATALOG.venues]
     tasks = [guarded("ecb", fx.fetch_ecb()), guarded("boc", fx.fetch_boc()), network.network_observations(),
              *venue_tasks]
-    if wise_quote and wise.configured():
-        tasks.append(guarded("wise", wise.quote(*wise_quote)))
+    if wise_quote:
+        src, dst, amount = wise_quote
+        tasks += [guarded("wise", wise.quote(src, dst, amount)), guarded("wise-mid", wise.live_mid(src, dst)),
+                  guarded("wise-compare", wise.market(src, dst, amount))]
     results = await asyncio.gather(*tasks)
 
     ecb, boc, (net_obs, net_errors), *rest = results
@@ -107,8 +109,11 @@ async def build_snapshot(currencies: set[str], *, wise_quote: tuple[str, str, st
     for sid, msg in net_errors:
         errors.append(SourceError(source_id=sid, message=msg, at=_now()))
     for item in rest:
-        if isinstance(item, Observation):  # wise quote
+        if isinstance(item, Observation):  # wise quote / live mid
             observations[item.source_id] = item
+        elif isinstance(item, list):  # market quotes
+            for o in item:
+                observations[o.source_id] = o
         elif isinstance(item, tuple):
             venue, mk, obs = item
             if mk is not None:

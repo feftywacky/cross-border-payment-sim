@@ -8,6 +8,7 @@ CATALOG_VERSION. Capability statuses ("documented" / "assumed" / "unsupported") 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal as Dec
 
 from app.catalog.models import (
@@ -177,8 +178,21 @@ def usdc_net(network, fee_amt, url, *, minimum="5", proc=(1, 5, 60), reviewed=No
     )
 
 
+def _fast(t: Timing | None, *, hold: bool = False) -> Timing | None:
+    """Optimistic rail times: the typical case is the fast end of the documented range (Interac e-Transfer and
+    Faster Payments in minutes, same-day ACH/SEPA when the bank is open). The documented max is kept as the slow case."""
+    if t is None or not t.known:
+        return t
+    if hold or t.unit == "business_days":
+        typical = t.min
+    else:
+        typical = min(t.typical, max(t.min, 5))
+    return replace(t, typical=typical, note="; ".join(x for x in (t.note, "fast end of documented range") if x))
+
+
 def rt(rail, tariff, timing, *, status="documented", hold=None, note="") -> RailTerms:
-    return RailTerms(rail=rail, tariff=tariff, timing=timing, status=status, crypto_withdrawal_hold=hold, note=note)
+    return RailTerms(rail=rail, tariff=tariff, timing=_fast(timing), status=status,
+                     crypto_withdrawal_hold=_fast(hold, hold=True), note=note)
 
 
 def avail(status, note="", url=None) -> Availability:
@@ -413,8 +427,8 @@ WISE = WiseTerms(
         "JPY": fee("JPY", "200", "0.65", url=WISE_PRICING, basis="user_assumption", tid="wise-jpy"),
     },
     delivery={
-        "CAD": mins(5, 240, 2880), "USD": mins(5, 240, 2880), "EUR": mins(1, 60, 2880),
-        "GBP": mins(1, 30, 1440), "JPY": mins(60, 1440, 4320),
+        "CAD": mins(5, 60, 2880), "USD": mins(5, 60, 2880), "EUR": mins(1, 20, 2880),
+        "GBP": mins(1, 5, 1440), "JPY": mins(60, 720, 4320),
     },
     availability={c: avail("documented") for c in COUNTRIES},
 )
@@ -442,7 +456,7 @@ BANK_WIRE = BankWireTerms(
         "GBP": fee("GBP", "8", basis="user_assumption", tid="wire-rcv-gbp"),
         "JPY": fee("JPY", "2500", basis="user_assumption", tid="wire-rcv-jpy"),
     },
-    timing=bd(1, 2, 5, None, "SWIFT with one correspondent hop; business days at sender's bank"),
+    timing=bd(1, 1, 5, None, "SWIFT with one correspondent hop; business days at sender's bank"),
     note="Retail bank SWIFT wire. All components are assumptions until a real bank customer quote is entered.",
 )
 

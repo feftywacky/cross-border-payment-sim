@@ -21,11 +21,15 @@ class Settings:
         default_factory=lambda: (_env("CORS_ORIGINS", "http://localhost:3000") or "").split(",")
     )
     http_timeout_s: float = field(default_factory=lambda: float(_env("HTTP_TIMEOUT_S", "6")))
-    book_ttl_s: float = 15.0
-    network_ttl_s: float = 30.0
+    # Short TTLs so 1-3 s client polling sees fresh books; the per-key lock dedupes concurrent fetches.
+    book_ttl_s: float = field(default_factory=lambda: float(_env("BOOK_TTL_S", "1.5")))
+    network_ttl_s: float = 12.0
+    quote_ttl_s: float = 3.0
+    mid_ttl_s: float = 1.5
+    market_ttl_s: float = 120.0
     fx_ttl_s: float = 3600.0
     book_expiry_s: int = 60  # an executable-price observation older than this is stale for "current" mode
-    rate_limit_per_minute: int = field(default_factory=lambda: int(_env("RATE_LIMIT_PER_MINUTE", "60")))
+    rate_limit_per_minute: int = field(default_factory=lambda: int(_env("RATE_LIMIT_PER_MINUTE", "300")))
     # Peers allowed to set X-Forwarded-For (the Next.js proxy). IPs or CIDRs, comma-separated.
     trusted_proxies: list[str] = field(
         default_factory=lambda: (_env("TRUSTED_PROXIES", "127.0.0.1,::1") or "").split(",")

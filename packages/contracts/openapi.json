@@ -2538,7 +2538,20 @@
   },
   "/api/v1/comparisons": {
    "post": {
+    "description": "`persist=false` is for live polling: price and return without storing the run or snapshot.",
     "operationId": "create_comparison_api_v1_comparisons_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "persist",
+      "required": false,
+      "schema": {
+       "default": true,
+       "title": "Persist",
+       "type": "boolean"
+      }
+     }
+    ],
     "requestBody": {
      "content": {
       "application/json": {

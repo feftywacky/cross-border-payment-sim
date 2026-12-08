@@ -1,20 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { cn, Dot } from "../ui/kit";
-
-const NAV = [
-  { href: "/", label: "Simulate" },
-  { href: "/sources", label: "Sources" },
-  { href: "/methodology", label: "Methodology" },
-];
+import { Logo } from "../ui/kit";
 
 type Theme = "system" | "light" | "dark";
 
 function ThemeToggle() {
-  // Read the theme the boot script applied; it lives on <html>, so there's no storage read during render.
   const [theme, setTheme] = useState<Theme>("system");
   useEffect(() => {
     const t = document.documentElement.dataset.theme;
@@ -57,74 +49,27 @@ function ThemeToggle() {
   );
 }
 
-function ApiHealth() {
-  const [h, setH] = useState<{ ok: boolean; model?: string; catalog?: string } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const ping = () =>
-      fetch("/api/v1/health")
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((j) => alive && setH({ ok: true, model: j.model_version, catalog: j.catalog_version }))
-        .catch(() => alive && setH({ ok: false }));
-    ping();
-    const t = setInterval(ping, 60_000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, []);
-  if (!h) return null;
-  return (
-    <span className="hidden items-center gap-2 font-mono text-[11px] text-faint md:inline-flex" title={h.ok ? `catalog ${h.catalog}` : "API unreachable"}>
-      <Dot tone={h.ok ? "live" : "error"} pulse={h.ok} label={h.ok ? "API online" : "API offline"} />
-      {h.ok ? h.model : "api offline"}
-    </span>
-  );
-}
-
 export function AppShell({ children }: { children: ReactNode }) {
-  const path = usePathname();
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
-        <div className="mx-auto flex h-12 max-w-[1480px] items-center gap-3 px-4 sm:gap-6">
-          <Link href="/" className="flex items-center gap-2" aria-label="Railsim home">
-            <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5">
-              <circle cx="12" cy="12" r="11" fill="var(--usdc)" />
-              <path d="M6 15.5h12M6 8.5h12M9 6v12M15 6v12" stroke="white" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-            <span className="hidden font-mono text-[13px] font-semibold tracking-[0.14em] sm:inline">RAILSIM</span>
+        <div className="mx-auto flex h-12 max-w-[1200px] items-center gap-3 px-4">
+          <Link href="/" className="flex items-center gap-2" aria-label="Strait home">
+            <Logo className="h-6 w-6" />
+            <span className="text-[15px] font-semibold tracking-tight">Strait</span>
           </Link>
-          <nav aria-label="Main" className="flex items-center gap-0.5">
-            {NAV.map((n) => {
-              const on = n.href === "/" ? path === "/" : path.startsWith(n.href);
-              return (
-                <Link
-                  key={n.href}
-                  href={n.href}
-                  aria-current={on ? "page" : undefined}
-                  className={cn("rounded-md px-2 py-1.5 text-[13px] transition sm:px-2.5", on ? "bg-hover text-text" : "text-muted hover:text-text")}
-                >
-                  {n.label}
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="ml-auto flex items-center gap-3">
-            <ApiHealth />
-            <span className="hidden rounded border border-warn-line px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-warn sm:inline">
-              Estimate, not a quote
-            </span>
+          <span className="hidden text-[12.5px] text-faint sm:inline">Live cross-border rates · stablecoin vs. banks</span>
+          <nav className="ml-auto flex items-center gap-1" aria-label="Main">
+            <Link href="/sources#method" className="rounded-md px-2 py-1 text-[12.5px] text-muted transition hover:bg-hover hover:text-text">
+              Method
+            </Link>
             <ThemeToggle />
-          </div>
+          </nav>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1480px] flex-1 px-4 pb-16">{children}</main>
-      <footer className="border-t border-line">
-        <div className="mx-auto max-w-[1480px] px-4 py-4 text-[11.5px] leading-5 text-faint">
-          Read-only research simulator. No money is moved, no orders are placed, no accounts are created. Every figure is a simulation from public
-          order books, reference FX, live chain conditions and versioned tariffs.
-        </div>
+      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-12">{children}</main>
+      <footer className="mx-auto w-full max-w-[1200px] px-4 py-4 text-[11.5px] text-faint">
+        Estimates from live public data. Not a quote — no money moves.
       </footer>
     </div>
   );

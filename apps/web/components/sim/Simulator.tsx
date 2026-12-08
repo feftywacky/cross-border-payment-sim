@@ -1,17 +1,44 @@
 "use client";
 
-import type { Catalog, ComparisonRequest, ComparisonResponse, SensitivityResponse } from "@sim/contracts";
+import type { Catalog, ComparisonRequest } from "@sim/contracts";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, exportUrl } from "@/lib/api";
-import { ago, flag } from "@/lib/format";
-import { queryToRequest, requestToQuery } from "@/lib/query";
-import { Button, ErrorNote, inputCls, Skeleton, Spinner } from "../ui/kit";
-import { AXIS_LABEL, Research, type Axis } from "./Research";
-import { Results } from "./Results";
-import { StressLab } from "./StressLab";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import { names as namesOf, optionsOf, type Option } from "@/lib/derive";
+import { flag } from "@/lib/format";
+import { queryToRequest, requestToQuery, type Sort } from "@/lib/query";
+import { Dot, Drawer, ErrorNote, Seg, Skeleton, Spinner } from "../ui/kit";
+import { Board } from "./Board";
+import { Detail } from "./Detail";
+import { Hero } from "./Hero";
+import { SpeedValue } from "./SpeedValue";
 import { amountProblem, SwapCard } from "./SwapCard";
-import { SnapshotStrip, Ticker } from "./Ticker";
+import { useLive } from "./useLive";
+
+type Rate = "1000" | "2000" | "3000" | "0";
+
+function readRate(): Rate {
+  try {
+    const v = localStorage.getItem("strait.rate");
+    if (v === "1000" || v === "2000" || v === "3000" || v === "0") return v;
+  } catch {
+    /* storage unavailable */
+  }
+  return "2000";
+}
+
+/** "Updated 1.2s ago", re-rendered on its own clock so the page doesn't. */
+function Since({ at }: { at: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  if (at == null) return <span className="text-faint">connecting…</span>;
+  const s = Math.max(0, (now - at) / 1000);
+  return <span className="num text-faint">{s < 10 ? s.toFixed(1) : Math.round(s)}s ago</span>;
+}
 
 export function Simulator() {
   const q = useSearchParams();
@@ -19,234 +46,131 @@ export function Simulator() {
   const pathname = usePathname();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [req, setReq] = useState<ComparisonRequest | null>(null);
-  const [data, setData] = useState<ComparisonResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [sens, setSens] = useState<SensitivityResponse | null>(null);
-  const [sensLoading, setSensLoading] = useState(false);
-  const [sensError, setSensError] = useState<string | null>(null);
-  const [axis, setAxis] = useState<Axis>("network_fee_multiplier");
-  const [range, setRange] = useState({ min: "", max: "" });
-  const [share, setShare] = useState<{ id: string; url: string } | null>(null);
-  const [shareBusy, setShareBusy] = useState(false);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [rate, setRate] = useState<Rate>("2000");
+  const [open, setOpen] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const abort = useRef<AbortController | null>(null);
-  const sensAbort = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    queueMicrotask(() => setRate(readRate()));
     api
       .catalog()
       .then((c) => {
         setCatalog(c);
         setReq(queryToRequest(c, new URLSearchParams(q.toString())));
       })
-      .catch((e) => setError(`Could not load the catalog: ${e.message}`));
+      .catch((e) => setBootError(`Could not reach the API: ${e.message}`));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const reqKey = useMemo(() => JSON.stringify(req), [req]);
+  const valid = !!req && !!catalog && !amountProblem(req.send_amount, catalog.currencies.find((c) => c.code === req.source_currency));
+  const live = useLive(req, valid, Number(rate));
+  const names = useMemo(() => namesOf(catalog), [catalog]);
+  const options = useMemo(() => (live.data ? optionsOf(live.data, names) : []), [live.data, names]);
 
-  // Re-price on every input change (debounced); the previous result stays visible, dimmed, meanwhile.
+  // Keep the URL shareable without re-rendering on every poll.
+  const query = req ? requestToQuery(req).toString() : null;
   useEffect(() => {
-    if (!req || !catalog) return;
-    if (amountProblem(req.send_amount, catalog.currencies.find((c) => c.code === req.source_currency))) return;
-    if (req.objective === "WITHIN_DEADLINE" && !req.deadline_minutes) return;
-    const t = setTimeout(() => {
-      abort.current?.abort();
-      const ctrl = new AbortController();
-      abort.current = ctrl;
-      setLoading(true);
-      setShare(null);
-      api
-        .compare(req, ctrl.signal)
-        .then((d) => {
-          setData(d);
-          setError(null);
-        })
-        .catch((e) => {
-          if (e.name !== "AbortError") setError(e instanceof ApiError && e.status === 429 ? "Rate limited; wait a few seconds." : e.message);
-        })
-        .finally(() => !ctrl.signal.aborted && setLoading(false));
-      router.replace(`${pathname}?${requestToQuery(req)}`, { scroll: false });
-    }, 350);
-    return () => clearTimeout(t);
+    if (query) router.replace(`${pathname}?${query}`, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reqKey]);
+  }, [query]);
 
-  const runSensitivity = () => {
-    if (!req) return;
-    sensAbort.current?.abort();
-    const ctrl = new AbortController();
-    sensAbort.current = ctrl;
-    setSensLoading(true);
-    setSensError(null);
-    setShare(null);
-    const amount_range = range.min && range.max ? { min: range.min, max: range.max, steps: 24, scale: "log" as const } : null;
-    api
-      .sensitivity({ baseline: req, amount_range, heatmap_axis: axis }, ctrl.signal)
-      .then(setSens)
-      .catch((e) => e.name !== "AbortError" && setSensError(e.message))
-      .finally(() => !ctrl.signal.aborted && setSensLoading(false));
-  };
-
-  // Keep the research view in step with the shown baseline and the chosen stress axis.
-  useEffect(() => {
-    if (!data) return;
-    const t = setTimeout(runSensitivity, 600);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.id, axis]);
-
-  const sweepCurrent =
-    !!sens && !!data && JSON.stringify({ ...sens.request.baseline, start_time: null }) === JSON.stringify({ ...data.request, start_time: null });
-  const sweepPending = !!data && !sweepCurrent && !sensError;
-
-  const save = async () => {
-    if (!data) return;
-    setShareBusy(true);
+  const changeRate = (r: Rate) => {
+    setRate(r);
     try {
-      const r = data.request;
-      const s = await api.saveScenario(data.id, sweepCurrent ? sens!.id : null, `${r.source_currency}→${r.destination_currency} ${r.send_amount}`);
-      setShare({ id: s.id, url: `${window.location.origin}${s.share_path}` });
-    } catch (e) {
-      setError(`Could not save the scenario: ${(e as Error).message}`);
-    } finally {
-      setShareBusy(false);
+      localStorage.setItem("strait.rate", r);
+    } catch {
+      /* storage unavailable */
     }
   };
 
   if (!catalog || !req) {
-    return (
-      <div className="pt-8">
-        {error ? <ErrorNote title={error}>Check that the API is running, then reload.</ErrorNote> : <Spinner label="Loading the corridor catalog" />}
-      </div>
-    );
+    return <div className="pt-10">{bootError ? <ErrorNote title={bootError}>Start the API, then reload.</ErrorNote> : <Spinner label="Loading" />}</div>;
   }
 
   const src = catalog.countries.find((c) => c.code === req.source_country);
   const dst = catalog.countries.find((c) => c.code === req.destination_country);
+  const openOpt: Option | undefined = options.find((o) => o.key === open);
+  const paused = rate === "0";
 
   return (
     <>
-      {data ? <Ticker data={data} /> : <div className="-mx-4 h-[29px] border-b border-line" />}
-      <div className="mt-5 mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
-            <span aria-hidden>{flag(src?.code)}</span>
-            {src?.name}
-            <span aria-hidden className="text-faint">→</span>
-            <span aria-hidden>{flag(dst?.code)}</span>
-            {dst?.name}
-          </h1>
-          <p className="mt-1 text-[12.5px] text-muted">
-            Bank balance to bank balance. Native-USDC routes through every exchange pair and chain, against Wise and a retail SWIFT wire.
-          </p>
+      <div className="mt-5 mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          <span aria-hidden>{flag(src?.code)}</span>
+          {src?.name}
+          <span aria-hidden className="text-faint">→</span>
+          <span aria-hidden>{flag(dst?.code)}</span>
+          {dst?.name}
+        </h1>
+        <div className="flex flex-wrap items-center gap-3 text-[12px]">
+          <span className="flex items-center gap-1.5" aria-live="off">
+            <Dot tone={live.error ? "error" : paused ? "off" : "live"} pulse={!paused && !live.error} />
+            <span className="font-medium">{live.error ? "Reconnecting" : paused ? "Paused" : "Live"}</span>
+            <Since at={live.at} />
+          </span>
+          <Seg
+            label="Refresh every"
+            size="sm"
+            value={rate}
+            onChange={changeRate}
+            options={[
+              { value: "1000", label: "1s" },
+              { value: "2000", label: "2s" },
+              { value: "3000", label: "3s" },
+              { value: "0", label: "❚❚", hint: "Pause" },
+            ]}
+          />
+          <Link
+            href={`/sources?${query ?? ""}`}
+            className="rounded-lg border border-line-2 px-2.5 py-1 text-[12px] text-muted transition hover:bg-hover hover:text-text"
+          >
+            Sources
+          </Link>
+          <button
+            type="button"
+            onClick={() => navigator.clipboard?.writeText(window.location.href).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1400)))}
+            className="rounded-lg border border-line-2 px-2.5 py-1 text-[12px] text-muted transition hover:bg-hover hover:text-text"
+          >
+            {copied ? "Copied" : "Copy link"}
+          </button>
         </div>
-        {data && <SnapshotStrip data={data} />}
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 lg:grid-cols-[380px_minmax(0,1fr)]">
-        <aside className="space-y-3 lg:sticky lg:top-[60px]">
-          <SwapCard catalog={catalog} value={req} onChange={setReq} data={data} loading={loading} />
-          <StressLab value={req.overrides!} onChange={(overrides) => setReq({ ...req, overrides })} />
-          <div className="rounded-2xl border border-line bg-panel p-3">
-            {share ? (
-              <div className="space-y-2">
-                <p className="text-[12px] text-muted">
-                  <span className="font-medium text-text">Saved.</span> Read-only snapshot; prices never refresh.
-                </p>
-                <div className="flex">
-                  <input readOnly aria-label="Scenario link" value={share.url} onFocus={(e) => e.target.select()} className={`${inputCls} num h-8 min-w-0 flex-1 rounded-r-none text-[11px]`} />
-                  <Button
-                    size="sm"
-                    className="h-8 rounded-l-none"
-                    onClick={() => navigator.clipboard.writeText(share.url).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
-                  >
-                    {copied ? "Copied" : "Copy"}
-                  </Button>
-                </div>
-                <div className="flex gap-3 text-[12px]">
-                  <a className="text-muted hover:text-text" href={exportUrl(share.id, "csv")}>
-                    Download CSV
-                  </a>
-                  <a className="text-muted hover:text-text" href={exportUrl(share.id, "json")}>
-                    Download JSON
-                  </a>
-                </div>
-              </div>
-            ) : (
-              <Button className="w-full" onClick={save} disabled={!data || shareBusy || loading || sensLoading || sweepPending}>
-                {shareBusy ? "Saving…" : sensLoading || sweepPending ? "Preparing sweep…" : "Save and share"}
-              </Button>
-            )}
-          </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 lg:grid-cols-[360px_minmax(0,1fr)]">
+        <aside className="lg:sticky lg:top-[60px]">
+          <SwapCard catalog={catalog} value={req} onChange={setReq} data={live.data} stale={live.stale} />
         </aside>
 
         <div className="min-w-0 space-y-3">
-          {error && (
-            <ErrorNote title="Couldn't price this comparison.">
-              {error}
-              {data && ` Showing the last good result from ${ago(data.snapshot.created_at)}.`}
-            </ErrorNote>
-          )}
-          {!data && !error && <ResultsSkeleton />}
-          {data && (
-            <Results
-              data={data}
-              catalog={catalog}
-              busy={loading}
-              research={
-                <Research
-                  data={sens}
-                  loading={sensLoading}
-                  error={sensError}
-                  currency={req.source_currency}
-                  amount={data.request.send_amount}
-                  controls={
-                    <div className="flex flex-wrap items-end gap-2 text-[11px]">
-                      <label className="flex flex-col gap-1">
-                        <span className="eyebrow">Amounts from</span>
-                        <input className={`${inputCls} num h-8 w-24 text-xs`} placeholder="auto" inputMode="decimal" value={range.min} onChange={(e) => setRange((r) => ({ ...r, min: e.target.value }))} />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="eyebrow">to</span>
-                        <input className={`${inputCls} num h-8 w-28 text-xs`} placeholder="auto" inputMode="decimal" value={range.max} onChange={(e) => setRange((r) => ({ ...r, max: e.target.value }))} />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="eyebrow">Stress axis</span>
-                        <select className={`${inputCls} h-8 text-xs`} value={axis} onChange={(e) => setAxis(e.target.value as Axis)}>
-                          {Object.entries(AXIS_LABEL).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {v}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <Button variant="outline" size="sm" className="h-8" onClick={runSensitivity} disabled={sensLoading}>
-                        {sensLoading ? "Sweeping…" : "Re-run"}
-                      </Button>
-                    </div>
-                  }
-                />
-              }
-            />
+          {live.error && !live.data && <ErrorNote title="Couldn't load prices.">{live.error}</ErrorNote>}
+          {!live.data ? (
+            !live.error && (
+              <div className="space-y-3" aria-busy aria-label="Loading">
+                <Skeleton className="h-[190px] w-full rounded-2xl" />
+                <Skeleton className="h-[420px] w-full rounded-2xl" />
+              </div>
+            )
+          ) : (
+            <>
+              <Hero data={live.data} options={options} names={names} history={live.history} stale={live.stale} onOpen={(o) => setOpen(o.key)} />
+              <SpeedValue options={options} ccy={live.data.request.destination_currency} onOpen={(o) => setOpen(o.key)} stale={live.stale} />
+              <Board
+                data={live.data}
+                options={options}
+                sort={(req.objective as Sort) ?? "MOST_RECEIVED"}
+                onSort={(objective) => setReq({ ...req, objective })}
+                onOpen={(o) => setOpen(o.key)}
+                stale={live.stale}
+              />
+            </>
           )}
         </div>
       </div>
-    </>
-  );
-}
 
-function ResultsSkeleton() {
-  return (
-    <div className="space-y-3" aria-busy aria-label="Loading results">
-      <Skeleton className="h-[260px] w-full rounded-2xl" />
-      <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[92px] rounded-xl" />
-        ))}
-      </div>
-      <Skeleton className="h-[340px] w-full rounded-xl" />
-    </div>
+      <Drawer open={!!openOpt} onClose={() => setOpen(null)} label="Details">
+        {openOpt && live.data && <Detail o={openOpt} data={live.data} names={names} />}
+      </Drawer>
+    </>
   );
 }

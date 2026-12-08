@@ -1,57 +1,26 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { Family } from "@/lib/derive";
 
 export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-/* ------------------------------------------------------------------ surfaces */
-
-export function Panel({ className, children, ...rest }: React.HTMLAttributes<HTMLElement> & { children: ReactNode }) {
+/** Strait mark: two shores with a passage between them. */
+export function Logo({ className }: { className?: string }) {
+  const id = useId();
   return (
-    <section className={cn("min-w-0 rounded-xl border border-line bg-panel", className)} {...rest}>
-      {children}
-    </section>
-  );
-}
-
-export function PanelHead({ id, title, sub, right, className }: { id?: string; title: ReactNode; sub?: ReactNode; right?: ReactNode; className?: string }) {
-  return (
-    <header className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-3.5 pb-3", className)}>
-      <div className="min-w-0">
-        <h2 id={id} className="text-[13px] font-semibold tracking-tight">
-          {title}
-        </h2>
-        {sub && <p className="mt-0.5 max-w-[68ch] text-xs leading-[18px] text-muted">{sub}</p>}
-      </div>
-      {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
-    </header>
-  );
-}
-
-/* ------------------------------------------------------------------ controls */
-
-export const inputCls =
-  "h-9 rounded-lg border border-line-2 bg-panel-2 px-3 text-sm text-text outline-none transition placeholder:text-faint hover:border-faint focus:border-usdc focus:ring-2 focus:ring-[var(--glow)]";
-
-export function Button({
-  variant = "primary",
-  size = "md",
-  className,
-  ...rest
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "outline"; size?: "sm" | "md" }) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45",
-        size === "sm" ? "h-7 px-2.5 text-xs" : "h-9 px-3.5 text-[13px]",
-        variant === "primary" && "bg-usdc text-white hover:brightness-110",
-        variant === "outline" && "border border-line-2 text-text hover:bg-hover",
-        variant === "ghost" && "text-muted hover:bg-hover hover:text-text",
-        className,
-      )}
-      {...rest}
-    />
+    <svg aria-hidden viewBox="0 0 32 32" className={className}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#2563eb" />
+          <stop offset="1" stopColor="#14b8a6" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="8" fill={`url(#${id})`} />
+      <path d="M7 7h12L7 19z" fill="#fff" fillOpacity=".38" stroke="#fff" strokeOpacity=".38" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M25 13v12H13z" fill="#fff" fillOpacity=".38" stroke="#fff" strokeOpacity=".38" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M11.5 20.5 20.5 11.5M14.5 11.5h6v6" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
@@ -77,50 +46,18 @@ export function Seg<T extends string>({
           key={o.value}
           title={o.hint}
           className={cn(
-            "relative cursor-pointer select-none rounded-md font-medium transition has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-usdc",
+            "relative cursor-pointer select-none rounded-md font-medium whitespace-nowrap transition has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-usdc",
             size === "sm" ? "px-2 py-0.5 text-[11.5px]" : "px-2.5 py-1 text-xs",
             value === o.value ? "bg-hover text-text shadow-[inset_0_0_0_1px_var(--line-2)]" : "text-muted hover:text-text",
           )}
         >
-          <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="absolute inset-0 m-0 cursor-pointer appearance-none opacity-0" />
+          <input type="radio" name={name} value={o.value} aria-label={o.hint ?? (typeof o.label === "string" ? o.label : undefined)} checked={value === o.value} onChange={() => onChange(o.value)} className="absolute inset-0 m-0 cursor-pointer appearance-none opacity-0" />
           {o.label}
         </label>
       ))}
     </div>
   );
 }
-
-export function Chip({
-  active,
-  onClick,
-  children,
-  title,
-  className,
-}: {
-  active?: boolean;
-  onClick?: () => void;
-  children: ReactNode;
-  title?: string;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      title={title}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs transition",
-        active ? "border-usdc bg-usdc-soft text-usdc-ink" : "border-line text-muted hover:border-line-2 hover:text-text",
-        className,
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-/* ------------------------------------------------------------------ labels */
 
 type Tone = "neutral" | "usdc" | "up" | "down" | "warn";
 
@@ -129,7 +66,7 @@ export function Tag({ tone = "neutral", children, className, title }: { tone?: T
     <span
       title={title}
       className={cn(
-        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded px-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wide",
+        "inline-flex h-[18px] items-center gap-1 whitespace-nowrap rounded px-1.5 font-mono text-[10px] font-medium uppercase tracking-wide",
         tone === "neutral" && "bg-hover text-muted",
         tone === "usdc" && "bg-usdc-soft text-usdc-ink",
         tone === "up" && "bg-up-soft text-up",
@@ -143,8 +80,8 @@ export function Tag({ tone = "neutral", children, className, title }: { tone?: T
   );
 }
 
-export function Dot({ tone, pulse, label }: { tone: "live" | "tariff" | "assumed" | "off" | "error"; pulse?: boolean; label?: string }) {
-  const color = { live: "text-up bg-up", tariff: "text-usdc bg-usdc", assumed: "text-warn bg-warn", off: "text-faint bg-faint", error: "text-down bg-down" }[tone];
+export function Dot({ tone, pulse, label }: { tone: "live" | "off" | "error" | "warn"; pulse?: boolean; label?: string }) {
+  const color = { live: "text-up bg-up", warn: "text-warn bg-warn", off: "text-faint bg-faint", error: "text-down bg-down" }[tone];
   return <span role={label ? "img" : undefined} aria-label={label} aria-hidden={!label} className={cn("inline-block h-1.5 w-1.5 shrink-0 rounded-full", color, pulse && "pulse")} />;
 }
 
@@ -164,13 +101,40 @@ export function Spinner({ label }: { label?: string }) {
   );
 }
 
-export function Stat({ label, value, sub, className }: { label: ReactNode; value: ReactNode; sub?: ReactNode; className?: string }) {
+/** Family mark: colour AND shape (circle / diamond / square), so identity never rests on hue alone. */
+export function FamilyMark({ family, size = 10 }: { family: Family; size?: number }) {
+  const fill = `var(--${family})`;
   return (
-    <div className={cn("min-w-0", className)}>
-      <div className="eyebrow">{label}</div>
-      <div className="num mt-1 truncate text-[15px] font-medium">{value}</div>
-      {sub && <div className="mt-0.5 truncate text-[11.5px] text-muted">{sub}</div>}
-    </div>
+    <svg aria-hidden width={size} height={size} viewBox="0 0 10 10" className="shrink-0">
+      {family === "usdc" && <circle cx="5" cy="5" r="4.5" fill={fill} />}
+      {family === "app" && <path d="M5 0.5 9.5 5 5 9.5 0.5 5Z" fill={fill} />}
+      {family === "bank" && <rect x="1" y="1" width="8" height="8" rx="1.5" fill={fill} />}
+    </svg>
+  );
+}
+
+/** Monogram avatar tinted by family. */
+export function Avatar({ text, family }: { text: string; family: Family }) {
+  return (
+    <span
+      aria-hidden
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-semibold"
+      style={{ background: `color-mix(in oklab, var(--${family}) 16%, transparent)`, color: `var(--${family}-ink, var(--${family}))` }}
+    >
+      {text}
+    </span>
+  );
+}
+
+/** A figure that flashes green/red when it moves between polls. */
+export function Tick({ value, children, className }: { value: number | null | undefined; children: ReactNode; className?: string }) {
+  const [s, setS] = useState({ v: value, dir: 0, n: 0 });
+  if (value != null && s.v != null && value !== s.v) setS({ v: value, dir: value > s.v ? 1 : -1, n: s.n + 1 });
+  else if (value !== s.v) setS({ v: value, dir: 0, n: s.n });
+  return (
+    <span key={s.n} className={cn(className, s.n > 0 && (s.dir > 0 ? "tick-up" : s.dir < 0 ? "tick-down" : ""))}>
+      {children}
+    </span>
   );
 }
 
@@ -181,44 +145,6 @@ export function ErrorNote({ title, children }: { title: string; children?: React
     </p>
   );
 }
-
-/* ------------------------------------------------------------------ identity marks */
-
-export type Family = "usdc" | "wise" | "bank";
-
-/** Route-family mark: colour AND shape (circle / diamond / square), so identity never rests on hue alone. */
-export function FamilyMark({ family, size = 10 }: { family: Family; size?: number }) {
-  const fill = `var(--${family})`;
-  const s = size;
-  return (
-    <svg aria-hidden width={s} height={s} viewBox="0 0 10 10" className="shrink-0">
-      {family === "usdc" && <circle cx="5" cy="5" r="4.5" fill={fill} />}
-      {family === "wise" && <path d="M5 0.5 9.5 5 5 9.5 0.5 5Z" fill={fill} />}
-      {family === "bank" && <rect x="1" y="1" width="8" height="8" rx="1.5" fill={fill} />}
-    </svg>
-  );
-}
-
-/** Two-letter monogram tile for a chain or venue. Neutral ink: 13 chains can't each own a hue. */
-export function Glyph({ text, title, kind = "chain", size = "md" }: { text: string; title?: string; kind?: "chain" | "venue" | "bank"; size?: "sm" | "md" }) {
-  return (
-    <span
-      title={title}
-      aria-hidden={!title}
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center font-mono font-semibold uppercase",
-        size === "sm" ? "h-4 min-w-4 px-0.5 text-[8.5px]" : "h-6 min-w-6 px-1 text-[10px]",
-        kind === "chain" && "rounded-full border border-usdc/40 bg-usdc-soft text-usdc-ink",
-        kind === "venue" && "rounded-md border border-line-2 bg-panel-2 text-text",
-        kind === "bank" && "rounded-md border border-dashed border-line-2 text-muted",
-      )}
-    >
-      {text}
-    </span>
-  );
-}
-
-/* ------------------------------------------------------------------ drawer */
 
 export function Drawer({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -234,33 +160,17 @@ export function Drawer({ open, onClose, label, children }: { open: boolean; onCl
       aria-label={label}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-[min(760px,100vw)] max-w-none overflow-hidden border-l border-line bg-panel p-0 text-text shadow-2xl"
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-[min(520px,100vw)] max-w-none overflow-hidden border-l border-line bg-panel p-0 text-text shadow-2xl"
     >
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-b border-line px-5 py-2.5">
           <span className="eyebrow">{label}</span>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
-            Close <kbd className="rounded border border-line px-1 font-mono text-[10px]">esc</kbd>
-          </Button>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-text">
+            Close <kbd className="ml-1 rounded border border-line px-1 font-mono text-[10px]">esc</kbd>
+          </button>
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto">{open && children}</div>
       </div>
     </dialog>
-  );
-}
-
-/* ------------------------------------------------------------------ chart tooltip */
-
-/** Floating tooltip positioned in a relatively-positioned chart container. */
-export function ChartTip({ x, y, w, children }: { x: number; y: number; w: number; children: ReactNode }) {
-  const flip = x > w * 0.6;
-  return (
-    <div
-      role="tooltip"
-      className="pointer-events-none absolute z-10 min-w-44 rounded-lg border border-line-2 bg-panel/95 px-3 py-2 text-xs shadow-xl backdrop-blur"
-      style={{ left: flip ? undefined : x + 14, right: flip ? w - x + 14 : undefined, top: Math.max(4, y - 12) }}
-    >
-      {children}
-    </div>
   );
 }

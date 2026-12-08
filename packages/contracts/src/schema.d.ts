@@ -43,7 +43,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Comparison */
+        /**
+         * Create Comparison
+         * @description `persist=false` is for live polling: price and return without storing the run or snapshot.
+         */
         post: operations["create_comparison_api_v1_comparisons_post"];
         delete?: never;
         options?: never;
@@ -1105,7 +1108,9 @@ export interface operations {
     };
     create_comparison_api_v1_comparisons_post: {
         parameters: {
-            query?: never;
+            query?: {
+                persist?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

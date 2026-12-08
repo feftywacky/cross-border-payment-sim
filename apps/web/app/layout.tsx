@@ -7,8 +7,8 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Railsim · Stablecoin cross-border simulator",
-  description: "Research simulator comparing native-USDC routes across exchanges and chains with conventional cross-border payments.",
+  title: "Strait · Live cross-border rates",
+  description: "Live comparison of sending money abroad: stablecoin routes vs. Wise, transfer apps and banks.",
 };
 
 export const viewport: Viewport = {

@@ -91,6 +91,14 @@ def reference_rate(obs: dict[str, Observation], src: str, dst: str):
     return d_rate / s_rate, ids, f"({dst} per EUR) / ({src} per EUR), ECB euro reference rates"
 
 
+def live_reference(obs: dict[str, Observation], src: str, dst: str):
+    """Live mid-market rate (Wise, seconds old) when present, else the ECB daily reference."""
+    o = obs.get(f"mid:{src}{dst}")
+    if o is not None and o.value is not None:
+        return D(o.value), [o.source_id], "Live mid-market rate (Wise)"
+    return reference_rate(obs, src, dst)
+
+
 def boc_cross_check(obs: dict[str, Observation], src: str, dst: str):
     """Bank of Canada cross-rate for the same pair, when it can be derived via CAD."""
 

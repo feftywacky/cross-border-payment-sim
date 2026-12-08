@@ -65,7 +65,7 @@ def test_two_account_requirement_and_hold(synthetic_snapshot):
     from app.catalog.seed import KRAKEN
 
     ach = next(t for t in KRAKEN.fiat["USD"].deposit if t.rail == "ach")
-    assert ach.crypto_withdrawal_hold.typical == 10080  # Kraken: 7-day hold on Plaid ACH deposits
+    assert ach.crypto_withdrawal_hold.max == 10080  # Kraken: 7-day hold on Plaid ACH deposits (72 h fast case)
 
 
 def test_fixed_fee_dominance_small_amount(synthetic_snapshot):
@@ -158,3 +158,41 @@ def test_time_basis_changes_fastest_ranking(synthetic_snapshot):
     assert time_of(e2e, "END_TO_END").typical <= time_of(conv, "END_TO_END").typical
     by_conv = compare(req(objective="FASTEST", time_basis="CONVERSION"), synthetic_snapshot(), now=NOW)
     assert by_conv.recommended_route_id == conv.id
+
+
+def _live_obs(sid, value, unit, data, status="provider_estimate"):
+    from datetime import timedelta
+
+    from app.schemas import Observation
+
+    return Observation(source_id=sid, value=value, unit=unit, observed_at=NOW, fetched_at=NOW,
+                       expires_at=NOW + timedelta(days=7), status=status, provenance_url=None, scope="test",
+                       methodology_version="test", data=data)
+
+
+def test_live_market_quotes_and_mid(synthetic_snapshot):
+    extra = [
+        _live_obs("mid:CADEUR", "0.63", "EUR per CAD", {"base": "CAD", "quote": "EUR"}, "live_api"),
+        _live_obs("market:rbc", "1540.00", "EUR", {"name": "Royal Bank of Canada", "alias": "rbc", "kind": "bank",
+                                                   "rate": "0.616", "fee": "0", "duration_min": None,
+                                                   "duration_max": None}),
+        _live_obs("market:remitly", "1560.50", "EUR", {"name": "Remitly", "alias": "remitly",
+                                                       "kind": "moneyTransferProvider", "rate": "0.6242",
+                                                       "fee": "0", "duration_min": "PT1H", "duration_max": "PT3H"}),
+    ]
+    resp = compare(req(), synthetic_snapshot(extra=extra), now=NOW)
+    assert D(resp.reference_fx.rate) == D("0.63") and resp.reference_fx.source_ids == ["mid:CADEUR"]
+    rbc, rem = by_id(resp, "conv:rbc"), by_id(resp, "conv:remitly")
+    assert rbc.type == "bank_wire" and rbc.recipient_amount == "1540.00" and rbc.eligible
+    assert rem.type == "conventional_provider" and rem.duration.typical == 120
+    # a live bank quote replaces the assumed SWIFT model
+    assert all(r.id != "conv:bank_swift" for r in resp.routes + resp.excluded)
+
+
+def test_iso_minutes():
+    from app.routing.engine import _iso_minutes
+
+    assert _iso_minutes("PT24H") == 1440
+    assert _iso_minutes("PT21M48S") == 22
+    assert _iso_minutes("P1DT2H") == 1560
+    assert _iso_minutes(None) is None and _iso_minutes("bogus") is None

@@ -46,6 +46,7 @@ class HttpSource:
     _breakers: dict[str, _Breaker] = field(default_factory=dict)
     _cache: dict[str, tuple[float, Any]] = field(default_factory=dict)
     _locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+    _failed: dict[str, tuple[float, str]] = field(default_factory=dict)  # key -> (until, message)
 
     def client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -62,6 +63,7 @@ class HttpSource:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+        self._failed.clear()
 
     async def request_json(
         self,
@@ -86,6 +88,13 @@ class HttpSource:
         if ttl and cached and now - cached[0] < ttl:
             return cached[1], cached[0]
 
+        # A recent failure is remembered briefly so live polling isn't stalled by a slow or down upstream.
+        failed = self._failed.get(key)
+        if failed and failed[0] > now:
+            if ttl >= 300 and cached:  # slow-moving daily data: the last good copy is still the right answer
+                return cached[1], cached[0]
+            raise SourceUnavailable(source_id, failed[1])
+
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
             cached = self._cache.get(key)
@@ -99,6 +108,7 @@ class HttpSource:
                 try:
                     resp = await self.client().request(method, url, params=params, json=json_body, headers=headers)
                     if resp.status_code == 429:
+                        self._failed[key] = (time.time() + 15, "upstream rate limited (429)")
                         raise SourceUnavailable(source_id, "upstream rate limited (429)")
                     resp.raise_for_status()
                     payload = resp.json()
@@ -120,7 +130,11 @@ class HttpSource:
             breaker.failures += 1
             if breaker.failures >= 3:
                 breaker.open_until = time.time() + 30
-            raise SourceUnavailable(source_id, _safe_message(last_exc))
+            msg = _safe_message(last_exc)
+            self._failed[key] = (time.time() + (120 if ttl >= 300 else 10), msg)
+            if ttl >= 300 and cached:
+                return cached[1], cached[0]
+            raise SourceUnavailable(source_id, msg)
 
     # ------------------------------------------------------------------ fixtures
 

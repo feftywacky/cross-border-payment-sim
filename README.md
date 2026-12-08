@@ -1,23 +1,11 @@
-# Stablecoin Cross-Border Payment Simulator (CSI4900)
+# Strait — live cross-border rates (CSI4900)
 
-Research web app answering: **under what transaction sizes and market conditions can a native-USDC route deliver
-more recipient money and/or faster usable settlement than a conventional cross-border payment?**
+Answers one question, live: **if I send this much abroad right now, which option lands the most money — a native-USDC
+route through crypto exchanges, Wise, a transfer app, or a bank?**
 
-It compares bank-balance → recipient-bank-balance routes for a fixed total sender debit, using live public
-order books, daily reference FX, live chain conditions and versioned tariffs. It never moves money, places orders,
-or creates accounts. Every result is a **simulation / estimate, not a payment quote**.
-
-Spec: [Stablecoin_Cross_Border_Simulator_Spec.md](Stablecoin_Cross_Border_Simulator_Spec.md).
-
-## Status (2026-11-15)
-
-```mermaid
-flowchart LR
-  A["Slice A<br/>engine + data ✅"] --> B["Slice B<br/>comparison UI ✅"] --> C["Slice C<br/>sweeps, share, export ✅"] --> D["Remaining<br/>tariff review ⏳ · Wise creds ⏳ · holidays ⏳"]
-```
-
-65 API tests pass offline; Playwright happy-path on fixtures. Spec §9 slices are implemented; the spec's
-"Base and Ethereum" initial networks have since grown to 13.
+Prices refresh every 1, 2 or 3 seconds (or pause) from live public order books, Wise's live quote and mid-market
+rate, and real bank / transfer-app quotes from Wise's public comparison feed. It never moves money, places orders,
+or creates accounts. Every figure is an **estimate, not a payment quote**.
 
 ## What's covered
 
@@ -27,8 +15,8 @@ flowchart LR
 | Exchanges (live public books, dynamic symbol discovery) | **Kraken Pro, Coinbase Advanced, Bitstamp, Binance, OKX, Bybit EU** — incl. inverse books (Binance `EUR/USDC`) and Coinbase's 1:1 USD↔USDC conversion |
 | Native-USDC networks | **Ethereum, Base, Arbitrum One, OP Mainnet, Polygon PoS, Avalanche C-Chain, Linea, Solana, Stellar, Algorand, Sui, Aptos, Noble** |
 | Explicitly excluded networks | TRON (native USDC discontinued), BNB Smart Chain (bridged, not native) |
-| Conventional comparators | Wise (live display quote with partner credentials; otherwise labelled assumed tariff), retail bank SWIFT wire (explicit assumptions) |
-| Reference FX | ECB euro reference rates (primary), Bank of Canada Valet (cross-check) |
+| Conventional comparators (live, no credentials) | **Wise** live quote (`/v3/quotes`); **banks and transfer apps** — e.g. RBC, TD, BMO, Chase, Wells Fargo, Barclays, HSBC, BNP, Deutsche Bank, Remitly, Western Union, PayPal, OFX, Xoom, Instarem, MoneyGram — from Wise's public comparison feed (`/v4/comparisons`; quotes older than 7 days are dropped). The assumed SWIFT-wire model is used only when no live bank quote exists. |
+| Reference FX | Wise live mid-market rate (primary, seconds old); ECB euro reference rates and Bank of Canada Valet as fallback / cross-check |
 | Chain conditions | EVM `eth_feeHistory`, Solana prioritization fees, Stellar Horizon fee stats; gas-token prices from Kraken |
 
 The router searches every **sender venue × recipient venue × shared native network × funding/payout rail**
@@ -70,7 +58,9 @@ cd apps/web && npx playwright test                   # end-to-end happy path on 
 ## Repository
 
 ```
-apps/web            Next.js (App Router) + Tailwind; hand-built SVG charts (route map, frontier, ladder, sweep, stress heatmap); pages: Simulate, Sources, Methodology, shared scenario `/s/[id]`
+apps/web            Next.js (App Router) + Tailwind. Live page: send/receive card, best-option hero ("vs Wise / vs your bank",
+                    stablecoin-edge sparkline), speed-vs-value scatter, ranked board, details drawer. /sources: every
+                    endpoint behind the current corridor (links open the real URL) + a short method section
 services/api        FastAPI, Pydantic, httpx, SQLAlchemy; Decimal pricing engine
   app/adapters      ecb/boc (fx.py), exchanges.py, network.py, wise.py, http.py (cache, breaker, record/replay)
   app/catalog       versioned tariffs, rails, venues, networks, capabilities (seed.py)
@@ -97,8 +87,8 @@ docs                architecture, sources & credentials, tariff review
 
 - Tariff and capability seeds are compiled from provider docs and secondary sources. Until a human reviews each one
   (see the tariff review procedure), every recommendation is labelled a **research scenario**, not a current real-world route.
-- Wise is an assumed tariff unless `WISE_API_TOKEN` (partner credentials) is configured. Bank-wire FX margin and fees
-  are explicit assumptions.
+- Bank / transfer-app quotes are collected periodically by Wise (each shows its age); delivery times for those
+  providers are typical estimates unless the feed includes one.
 - Public holidays (weekends and bank business hours are modelled), per-user tiers/limits and first-transfer
   verification holds are not modelled.
 - Not financial advice.

@@ -2,8 +2,9 @@
 
 Every route starts from the same total sender debit `A` (source currency) and ends at the recipient's spendable
 bank balance (target currency). Whitelisted path templates only:
-  * conventional provider transfer (Wise)
-  * bank SWIFT wire
+  * conventional provider transfer (Wise, live quote)
+  * live bank / transfer-service quotes (Wise comparison feed)
+  * bank SWIFT wire (assumed model; only when no live bank quote exists)
   * fiat -> USDC @ venue V1 -> native USDC on network N -> venue V2 -> fiat
 No loops, no bridges, no synthetic cross-asset conversions."""
 
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.adapters.fx import reference_rate
+from app.adapters.fx import live_reference, reference_rate
 from app.catalog.models import Calendar, Catalog, NetworkSupport, RailTerms, Tariff, Timing, Venue
 from app.money import BPS, HUNDRED, ONE, ZERO, D, floor_unit, s
 from app.pricing.orderbook import Book, ExecutionError, execute
@@ -346,16 +347,21 @@ def wise_route(ctx: Ctx) -> RouteResult:
                          payout_method=req.payout_method, **meta)
         b.provider_steps = ["Sender bank", "Wise", "Recipient bank"]
         b.prerequisites = ["Sender has a Wise account; recipient bank details (no recipient Wise account needed)."]
-        pay_in_timing = Timing(1, 10, 60) if rail.calendar is None else Timing(0, 0, 1, unit="business_days")
-        b.leg("funding", f"Pay in by {rail.name}", "Wise", ctx.amount, ctx.src, ZERO, ctx.src, pay_in_timing,
-              ctx.calendar(rail.calendar), "user_assumption", assumptions=["Pay-in timing assumed."],
-              detail={"rail": rail.id}, pricing=False)
         live = ctx.snap.observations.get("wise:quote")
+        eta = _minutes_until(live.data.get("estimated_delivery"), ctx.snap.created_at) if live is not None else None
+        if eta is not None:  # Wise's own estimate covers the whole transfer from now
+            pay_in_timing, pay_in_cal = Timing(0, 0, 0), None
+        else:
+            pay_in_timing = Timing(1, 10, 60) if rail.calendar is None else Timing(0, 0, 1, unit="business_days")
+            pay_in_cal = ctx.calendar(rail.calendar)
+        b.leg("funding", f"Pay in by {rail.name}", "Wise", ctx.amount, ctx.src, ZERO, ctx.src, pay_in_timing,
+              pay_in_cal, "user_assumption", assumptions=["Pay-in timing assumed."],
+              detail={"rail": rail.id}, pricing=False)
         if live is not None and req.overrides.is_default():
             fee_total = D(live.data["fee_total"])
-            b.fee("provider", "Wise fee (quote)", fee_total, ctx.src, "provider_estimate", live.source_id)
+            b.fee("provider", "Wise fee (live quote)", fee_total, ctx.src, "provider_estimate", live.source_id)
             b.gross_rate = D(live.data["rate"])
-            b.leg("conversion", "Wise conversion (display quote)", "Wise", D(live.value), ctx.dst, fee_total, ctx.src,
+            b.leg("conversion", "Wise conversion (live quote)", "Wise", D(live.value), ctx.dst, fee_total, ctx.src,
                   Timing(0, 0, 1), None, "provider_estimate", [live.source_id], live.observed_at,
                   ["Display quote; final pricing set at payment."], {"rate": live.data["rate"]})
         else:
@@ -370,14 +376,82 @@ def wise_route(ctx: Ctx) -> RouteResult:
                   assumptions=["No Wise API credentials: fee formula assumed from published pricing page.",
                                "Wise converts at mid-market; ECB daily reference used as proxy."],
                   detail={"fee_fixed": s(t.fixed), "fee_pct": s(t.pct), "pricing_url": t.source_url})
-        delivery = w.delivery[ctx.dst]
-        b.leg("payout", "Delivery to recipient bank", "Wise", b.amount, ctx.dst, ZERO, ctx.dst, delivery, None,
-              "user_assumption", assumptions=["Delivery-time range assumed from Wise's typical estimates."],
-              extra_hours=ctx.p.payout_delay_h, pricing=False)
+        if eta is not None:
+            b.leg("payout", "Delivery to recipient bank (Wise estimate)", "Wise", b.amount, ctx.dst, ZERO, ctx.dst,
+                  Timing(eta, eta, eta), None, "provider_estimate", ["wise:quote"],
+                  extra_hours=ctx.p.payout_delay_h, pricing=False)
+        else:
+            delivery = w.delivery[ctx.dst]
+            b.leg("payout", "Delivery to recipient bank", "Wise", b.amount, ctx.dst, ZERO, ctx.dst, delivery, None,
+                  "user_assumption", assumptions=["Delivery-time range assumed from Wise's typical estimates."],
+                  extra_hours=ctx.p.payout_delay_h, pricing=False)
         b.risks = ["Quote/fee can change at checkout.", "First transfers may trigger verification holds."]
         return b.result()
     except RouteExcluded as exc:
         return excluded(ctx, rid, "conventional_provider", label, exc.code, exc.reason, **meta)
+
+
+def _minutes_until(iso: str | None, start: datetime) -> int | None:
+    if not iso:
+        return None
+    try:
+        t = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return max(0, round((t - start).total_seconds() / 60))
+
+
+def _iso_minutes(v: str | None) -> int | None:
+    """ISO-8601 duration like PT24H / PT21M48S / P1D to whole minutes."""
+    import re
+
+    m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?", v or "")
+    if not v or not m:
+        return None
+    d, h, mi, sec = (float(x) if x else 0 for x in m.groups())
+    return round(d * 1440 + h * 60 + mi + sec / 60)
+
+
+MARKET_TIMING = {"bank": Timing(1, 1, 4, unit="business_days", note="SWIFT wire, fast case; not quoted by the bank"),
+                 "other": Timing(5, 60, 2880, note="Typical delivery, fast case; not quoted by the provider")}
+
+
+def market_routes(ctx: Ctx) -> list[RouteResult]:
+    """One route per live bank / transfer-service quote from the Wise comparison feed."""
+    out = []
+    for sid, o in sorted(ctx.snap.observations.items()):
+        if not sid.startswith("market:") or o.value is None:
+            continue
+        d = o.data
+        bank = d.get("kind") == "bank"
+        rtype = "bank_wire" if bank else "conventional_provider"
+        rid = f"conv:{d['alias']}"
+        try:
+            if not ctx.req.overrides.is_default():
+                raise RouteExcluded("SOURCE_UNAVAILABLE", "Live quotes can't be stressed; disable overrides")
+            b = RouteBuilder(ctx, rid, rtype, d["name"], funding_method="bank_balance", payout_method="bank_credit",
+                             source_venue=d["alias"], destination_venue=d["alias"])
+            b.provider_steps = ["Sender bank", d["name"], "Recipient bank"] if not bank else ["Sender bank", "Recipient bank"]
+            fee = D(d["fee"]) if d.get("fee") not in (None, "None") else ZERO
+            b.fee("provider", f"{d['name']} fee", fee, ctx.src, "provider_estimate", sid)
+            if d.get("rate") not in (None, "None"):
+                b.gross_rate = D(d["rate"])
+            b.leg("conversion", f"{d['name']} conversion (quote)", d["name"], D(o.value), ctx.dst, fee, ctx.src,
+                  Timing(0, 0, 0), None, "provider_estimate", [sid], o.observed_at,
+                  [f"Quote collected by Wise {o.observed_at:%Y-%m-%d %H:%M} UTC."],
+                  {"rate": d.get("rate"), "markup_pct": d.get("markup_pct"), "logo": d.get("logo")})
+            lo, hi = _iso_minutes(d.get("duration_min")), _iso_minutes(d.get("duration_max"))
+            if lo is not None and hi is not None:
+                timing, status, cal = Timing(lo, (lo + hi) // 2, hi), "provider_estimate", None
+            else:
+                timing = MARKET_TIMING["bank" if bank else "other"]
+                status, cal = "user_assumption", (_country_calendar(ctx, ctx.req.source_country) if bank else None)
+            b.leg("payout", "Delivery to recipient bank", d["name"], b.amount, ctx.dst, ZERO, ctx.dst, timing, cal,
+                  status, extra_hours=ctx.p.payout_delay_h, pricing=False)
+            out.append(b.result())
+        except RouteExcluded as exc:
+            out.append(excluded(ctx, rid, rtype, d["name"], exc.code, exc.reason))
+    return out
 
 
 def bank_wire_route(ctx: Ctx) -> RouteResult:
@@ -577,13 +651,16 @@ def build_context(req: ComparisonRequest, snap: Snapshot, cat: Catalog, *, check
               check_freshness=check_freshness, now=now, start=(req.start_time or snap.created_at))
     if ctx.start.tzinfo is None:
         ctx.start = ctx.start.replace(tzinfo=UTC)
-    rate, ids, _ = reference_rate(snap.observations, req.source_currency, req.destination_currency)
+    rate, ids, _ = live_reference(snap.observations, req.source_currency, req.destination_currency)
     ctx.R, ctx.R_ids = rate, ids
     return ctx
 
 
 def price_all(ctx: Ctx) -> tuple[list[RouteResult], list[RouteResult]]:
-    conv = [wise_route(ctx), bank_wire_route(ctx)]
+    market = market_routes(ctx)
+    conv = [wise_route(ctx), *market]
+    if not any(r.type == "bank_wire" and r.eligible for r in market):
+        conv.append(bank_wire_route(ctx))
     usdc_ok, usdc_bad = usdc_routes(ctx)
     ok = [r for r in conv if r.eligible] + usdc_ok
     bad = [r for r in conv if not r.eligible] + usdc_bad

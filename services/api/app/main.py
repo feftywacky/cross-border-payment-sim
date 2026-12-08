@@ -177,15 +177,17 @@ async def sources_status(refresh: bool = False) -> SourcesStatus:
 
 
 @api.post("/comparisons", response_model=ComparisonResponse)
-async def create_comparison(req: ComparisonRequest) -> ComparisonResponse:
+async def create_comparison(req: ComparisonRequest, persist: bool = True) -> ComparisonResponse:
+    """`persist=false` is for live polling: price and return without storing the run or snapshot."""
     try:
         service.validate(req)
     except service.ValidationProblem as exc:
         raise HTTPException(422, str(exc)) from exc
     snap = await service.snapshot_for(req)
     resp = service.compare(req, snap)
-    db.save_snapshot(snap)
-    db.save_run("comparison", resp, snap.id, CATALOG.version)
+    if persist:
+        db.save_snapshot(snap)
+        db.save_run("comparison", resp, snap.id, CATALOG.version)
     return resp
 
 

@@ -57,7 +57,7 @@ def _add_business_minutes(t: datetime, minutes: int, cal: Calendar) -> datetime:
 def _add_business_days(t: datetime, days: int, cal: Calendar) -> datetime:
     t = next_open(t, cal)
     if days == 0:
-        return _add_business_minutes(t, 120, cal)  # same business day: assume ~2 business hours
+        return _add_business_minutes(t, 60, cal)  # same business day: assume ~1 business hour
     tz = ZoneInfo(cal.tz)
     local = t.astimezone(tz)
     added = 0
